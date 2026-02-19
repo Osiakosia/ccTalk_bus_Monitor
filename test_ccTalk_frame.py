@@ -123,7 +123,8 @@ def test_roundtrip_serialization():
 def test_invalid_checksum_rejected():
     """Test that frames with invalid checksums are rejected."""
     # Create a frame with an intentionally wrong checksum
-    raw_bytes = bytes([1, 0, 2, 1, 999 % 256])  # Wrong checksum
+    # Correct checksum would be 252, use 100 instead
+    raw_bytes = bytes([1, 0, 2, 1, 100])  # Wrong checksum
     
     frame = CCTalkFrame.from_bytes(raw_bytes)
     
