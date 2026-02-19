@@ -31,14 +31,14 @@ class CCTalkFrame:
 
     def calculate_checksum(self) -> int:
         """Calculate ccTalk checksum: (256 - (sum of bytes % 256)) % 256"""
-        total = self.destination + self.length + self.header + sum(self.data)
+        total = self.destination + self.length + self.source + self.header + sum(self.data)
         return (256 - (total % 256)) % 256
 
     def to_bytes(self) -> bytes:
-        """Serialize frame to bytes (destination, length, header, data..., checksum)"""
+        """Serialize frame to bytes (destination, length, source, header, data..., checksum)"""
         self.length = len(self.data)
         self.checksum = self.calculate_checksum()
-        buf = bytearray([self.destination, self.length, self.header])
+        buf = bytearray([self.destination, self.length, self.source, self.header])
         buf.extend(self.data)
         buf.append(self.checksum)
         return bytes(buf)
@@ -46,23 +46,24 @@ class CCTalkFrame:
     @staticmethod
     def from_bytes(raw: bytes) -> Optional["CCTalkFrame"]:
         """Parse bytes into a CCTalkFrame. Returns None on invalid/short data or checksum mismatch."""
-        if not raw or len(raw) < 4:
+        if not raw or len(raw) < 5:  # minimum: dest, len, source, header, checksum
             return None
 
         destination = raw[0]
         length = raw[1]
-        header = raw[2]
+        source = raw[2]
+        header = raw[3]
 
-        expected_len = 3 + length + 1  # dest, len, header, data..., checksum
+        expected_len = 4 + length + 1  # dest, len, source, header, data..., checksum
         if len(raw) < expected_len:
             return None
 
-        data = list(raw[3:3 + length]) if length > 0 else []
-        checksum = raw[3 + length]
+        data = list(raw[4:4 + length]) if length > 0 else []
+        checksum = raw[4 + length]
 
         frame = CCTalkFrame(
             destination=destination,
-            source=0,
+            source=source,
             length=length,
             header=header,
             data=data,
@@ -136,14 +137,15 @@ class CCTalkBusDescriptor:
             if self.serial.in_waiting == 0:
                 return None
 
-            # Read header (destination, length, header)
-            header = self.serial.read(3)
-            if len(header) < 3:
+            # Read header (destination, length, source, header)
+            header = self.serial.read(4)
+            if len(header) < 4:
                 return None
 
             destination = header[0]
             length = header[1]
-            header_byte = header[2]
+            source = header[2]
+            header_byte = header[3]
 
             # Read data bytes + checksum
             rest = self.serial.read(length + 1)
@@ -163,7 +165,8 @@ class CCTalkBusDescriptor:
         """Send a command frame and wait for a reply (if any)"""
         if data is None:
             data = []
-        frame = CCTalkFrame(destination=destination, source=0, length=len(data), header=header, data=data)
+        # Source should typically be 1 (host/master) when sending commands
+        frame = CCTalkFrame(destination=destination, source=1, length=len(data), header=header, data=data)
         if not self.send_frame(frame):
             return None
         return self.receive_frame()
